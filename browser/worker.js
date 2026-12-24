@@ -109,6 +109,17 @@ function testModuleMemoryGrowth(memory, limits) {
 }
 
 self.addEventListener('message', async (event) => {
+  if (event.data?.type === 'responsiveness-probe') {
+    const startedAt = performance.now();
+    let iterations = 0;
+    while (performance.now() - startedAt < 120) iterations += 1;
+    self.postMessage({
+      type: 'responsiveness-result',
+      durationMs: performance.now() - startedAt,
+      iterations,
+    });
+    return;
+  }
   if (event.data?.type !== 'run') return;
   try {
     const response = await fetch('./ppu_conformance.wasm');
