@@ -106,6 +106,8 @@ Those areas require separate tests and a browser/runtime architecture review.
 ├── .github/
 │   └── workflows/
 │       └── ppu-wasm-conformance.yml   # Reproducible CI experiment
+├── tools/
+│   └── run_wasm_conformance.cjs       # Node WASI host + Emscripten import shims
 └── README.md                          # Scope, pipeline and result guide
 ```
 
@@ -118,7 +120,7 @@ Generated C++, WebAssembly output, and logs are kept as workflow artifacts rathe
 3. Choose **Run workflow** on the `research/ppu-wasm-conformance` branch.
 4. Open the run and download its artifact.
 
-The workflow currently runs on pushes to the research branch when the workflow, runtime harness, or README changes.
+The workflow currently runs on pushes to the research branch when the workflow, runtime harness, or README changes. It uses Node 24-compatible releases of the GitHub-maintained actions and the maintained `emscripten-core/setup-emsdk` action. Node's WASI API may still emit an experimental-feature warning; that warning is separate from the conformance result.
 
 ## Safety and licensing boundaries
 
