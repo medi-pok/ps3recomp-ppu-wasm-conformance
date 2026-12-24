@@ -18,6 +18,7 @@ if (!fs.existsSync(wasmPath)) {
 const files = new Map([
   ['/', { path: path.join(browserDir, 'index.html'), type: 'text/html; charset=utf-8' }],
   ['/runner.js', { path: path.join(browserDir, 'runner.js'), type: 'text/javascript; charset=utf-8' }],
+  ['/worker.js', { path: path.join(browserDir, 'worker.js'), type: 'text/javascript; charset=utf-8' }],
   ['/ppu_conformance.wasm', { path: wasmPath, type: 'application/wasm' }],
 ]);
 
@@ -33,6 +34,8 @@ const files = new Map([
       'content-type': file.type,
       'cache-control': 'no-store',
       'x-content-type-options': 'nosniff',
+      'cross-origin-opener-policy': 'same-origin',
+      'cross-origin-embedder-policy': 'require-corp',
     });
     fs.createReadStream(file.path).pipe(response);
   });
@@ -64,7 +67,7 @@ const files = new Map([
     if (state !== 'passed') throw new Error(`Browser conformance failed:\n${output}`);
 
     console.log(output.trim());
-    console.log('[browser-conformance] Chromium browser execution passed');
+    console.log('[browser-conformance] Chromium Dedicated Worker execution passed');
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));
