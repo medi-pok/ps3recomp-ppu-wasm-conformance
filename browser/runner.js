@@ -3,86 +3,53 @@
 (async () => {
   const status = document.getElementById('status');
   const result = document.getElementById('result');
-  const output = [];
-  const decoder = new TextDecoder();
-
   const setResult = (state, message) => {
     result.dataset.status = state;
     result.textContent = message;
-    status.textContent = state === 'passed' ? 'Browser conformance passed' : 'Browser conformance failed';
+    status.textContent = state === 'passed' ? 'Chrome worker conformance passed' : 'Chrome worker conformance failed';
   };
 
   try {
-    const response = await fetch('./ppu_conformance.wasm');
-    if (!response.ok) throw new Error(`WASM fetch failed: HTTP ${response.status}`);
-    const bytes = await response.arrayBuffer();
-    let instance;
+    if (!crossOriginIsolated) throw new Error('Expected cross-origin isolated Chromium test context');
+    if (typeof SharedArrayBuffer === 'undefined') throw new Error('SharedArrayBuffer is unavailable in isolated Chromium context');
 
-    const writeOutput = (fd, iovs, iovsLength, written) => {
-      if (!instance) throw new Error('fd_write called before module initialization');
-      const memory = instance.exports.memory;
-      if (!(memory instanceof WebAssembly.Memory)) throw new Error('Expected exported WebAssembly memory');
-      const view = new DataView(memory.buffer);
-      let total = 0;
-      for (let i = 0; i < iovsLength; i += 1) {
-        const entry = iovs + i * 8;
-        const pointer = view.getUint32(entry, true);
-        const length = view.getUint32(entry + 4, true);
-        const chunk = new Uint8Array(memory.buffer, pointer, length);
-        output.push({ fd, text: decoder.decode(chunk, { stream: true }) });
-        total += length;
+    const worker = new Worker('./worker.js');
+    const timeout = setTimeout(() => {
+      worker.terminate();
+      setResult('failed', 'Timed out waiting for WebAssembly worker result');
+    }, 60000);
+
+    worker.addEventListener('message', (event) => {
+      if (event.data?.type !== 'result') return;
+      clearTimeout(timeout);
+      worker.terminate();
+      if (event.data.state !== 'passed') {
+        setResult('failed', event.data.message);
+        return;
       }
-      new DataView(memory.buffer).setUint32(written, total, true);
-      return 0;
-    };
-
-    const env = {};
-    for (const name of ['invoke_iii', 'invoke_ii', 'invoke_iiii', 'invoke_vii']) {
-      env[name] = (...args) => {
-        if (!instance) throw new Error(`${name} called before module initialization`);
-        const [tableIndex, ...callArgs] = args;
-        const table = instance.exports.__indirect_function_table;
-        const target = table && table.get(tableIndex);
-        if (typeof target !== 'function') {
-          throw new Error(`${name}: indirect table entry ${tableIndex} is not callable`);
-        }
-        return target(...callArgs);
-      };
-    }
-    env._emscripten_throw_longjmp = () => {
-      throw new Error('Emscripten longjmp requested');
-    };
-
-    const exitSignal = {};
-    const wasi = {
-      fd_write: writeOutput,
-      proc_exit: (code) => {
-        exitSignal.code = code;
-        throw exitSignal;
-      },
-    };
-
-    const instantiated = await WebAssembly.instantiate(bytes, {
-      env,
-      wasi_snapshot_preview1: wasi,
+      const report = [
+        event.data.message,
+        '',
+        '[chrome-import-audit] ' + event.data.imports.map((item) => item.module + '.' + item.name).join(', '),
+        '[chrome-memory-growth] ' + JSON.stringify(event.data.memoryGrowth),
+        '[chrome-capabilities] ' + JSON.stringify({
+          crossOriginIsolated: crossOriginIsolated,
+          sharedArrayBufferAvailable: typeof SharedArrayBuffer !== 'undefined',
+          workerGlobalScope: event.data.browser.workerGlobalScope,
+          userAgent: event.data.browser.userAgent,
+        }),
+      ].join('\n');
+      setResult('passed', report);
     });
-    instance = instantiated.instance;
-    if (typeof instance.exports._start !== 'function') {
-      throw new Error('Expected WASI _start export is missing');
-    }
 
-    try {
-      instance.exports._start();
-    } catch (error) {
-      if (error !== exitSignal) throw error;
-    }
+    worker.addEventListener('error', (event) => {
+      clearTimeout(timeout);
+      worker.terminate();
+      setResult('failed', event.message || 'WebAssembly worker failed');
+    });
 
-    const text = output.map((entry) => entry.text).join('');
-    const summary = '[ppu-conformance] 1533 checks passed, 0 FAILED, 0 skipped';
-    if (exitSignal.code !== 0) throw new Error(`WASI proc_exit returned ${exitSignal.code}`);
-    if (!text.includes(summary)) throw new Error(`Expected conformance summary not found. Output: ${text}`);
-    setResult('passed', text.trim());
+    worker.postMessage({ type: 'run' });
   } catch (error) {
-    setResult('failed', error && error.stack ? error.stack : String(error));
+    setResult('failed', error?.stack || String(error));
   }
 })();
