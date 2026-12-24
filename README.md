@@ -34,7 +34,8 @@ flowchart TD
     F --> G{"WASM output produced?"}
     G -- "No" --> H["Inspect compiler diagnostics"]
     G -- "Yes" --> J["Execute module with Node WASI host"]
-    J --> K{"Expected conformance summary?"}
+    J --> J2["Execute same module in Chromium"]
+    J2 --> K{"Expected conformance summary?"}
     K -- "No" --> L["Inspect runtime output / imports"]
     K -- "Yes" --> I["Archive source, WASM and logs"]
     D --> I
