@@ -99,7 +99,7 @@ jobs:
         run: |
           set -o pipefail
           node tools/test_browser_conformance.cjs artifacts/ppu_conformance.wasm 2>&1 | tee artifacts/browser-runtime.log
-          grep -F '[browser-conformance] Chromium browser execution passed' artifacts/browser-runtime.log
+          grep -F '[browser-conformance] Chromium Dedicated Worker execution passed' artifacts/browser-runtime.log
 
       - name: Upload diagnostics and generated outputs
         if: always()
