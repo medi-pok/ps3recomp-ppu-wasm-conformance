@@ -8,6 +8,7 @@ on:
     paths:
       - .github/workflows/ppu-wasm-conformance.yml
       - tools/**
+      - browser/**
       - README.md
 
 permissions:
@@ -87,6 +88,18 @@ jobs:
           set -o pipefail
           node tools/run_wasm_conformance.cjs artifacts/ppu_conformance.wasm 2>&1 | tee artifacts/wasm-runtime.log
           grep -F '[ppu-conformance] 1533 checks passed, 0 FAILED, 0 skipped' artifacts/wasm-runtime.log
+
+      - name: Install Playwright
+        run: |
+          npm install --no-save playwright
+          npm list playwright --depth=0 | tee artifacts/playwright-version.txt
+          npx playwright install --with-deps chromium
+
+      - name: Execute WebAssembly conformance driver in Chromium
+        run: |
+          set -o pipefail
+          node tools/test_browser_conformance.cjs artifacts/ppu_conformance.wasm 2>&1 | tee artifacts/browser-runtime.log
+          grep -F '[browser-conformance] Chromium browser execution passed' artifacts/browser-runtime.log
 
       - name: Upload diagnostics and generated outputs
         if: always()
