@@ -33,9 +33,13 @@ flowchart TD
     E --> F["Compile exact generated C++ with Emscripten"]
     F --> G{"WASM output produced?"}
     G -- "No" --> H["Inspect compiler diagnostics"]
-    G -- "Yes" --> I["Archive C++ source, WASM and logs"]
+    G -- "Yes" --> J["Execute module with Node WASI host"]
+    J --> K{"Expected conformance summary?"}
+    K -- "No" --> L["Inspect runtime output / imports"]
+    K -- "Yes" --> I["Archive source, WASM and logs"]
     D --> I
     H --> I
+    L --> I
 ```
 
 ### What the workflow does
@@ -46,7 +50,9 @@ flowchart TD
 4. Runs `tools/test_ppu_lift.py` with `CXX=clang++`.
 5. Verifies and preserves the generated `scratch/ppu_conformance.cpp`.
 6. Installs Emscripten 4.0.10 and compiles that exact generated source.
-7. Uploads logs and generated outputs as a GitHub Actions artifact, including when a later step fails.
+7. Executes the generated module under Node.js WASI preview1, providing the Emscripten indirect-call imports and WASI host functions.
+8. Requires the exact expected summary: `1533 checks passed, 0 FAILED, 0 skipped`.
+9. Uploads logs and generated outputs as a GitHub Actions artifact, including when a later step fails.
 
 ## Pinned upstream input
 
@@ -74,7 +80,8 @@ flowchart LR
 |---|---|
 | Native suite fails | The upstream native test stage needs investigation; this is not a WASM verdict. |
 | Native passes, Emscripten fails | The emitted code or its dependencies expose a WebAssembly toolchain incompatibility. |
-| Both pass | This generated conformance driver compiles to WASM. Browser and full-runtime compatibility remain unproven. |
+| Native + compile pass | This generated conformance driver compiles to WASM. Runtime behavior remains unproven until the execution stage passes. |
+| Runtime stage passes | The generated driver executes under the configured Node WASI host and reports the expected conformance summary. Browser and full-runtime compatibility remain unproven. |
 
 Inspect the run and its artifacts in [GitHub Actions](https://github.com/medi-pok/ps3recomp-ppu-wasm-conformance/actions).
 
@@ -87,6 +94,7 @@ A successful compile is a narrow result, not a compatibility claim. This harness
 - RSX graphics translation or browser rendering.
 - PS3 system calls, HLE completeness, ELF loading, or full guest-memory behavior.
 - Browser audio, input, workers, shared memory, or performance.
+- A browser-native host; the current runtime check uses Node.js WASI preview1 and Emscripten import shims.
 - Compatibility with any particular commercial game.
 
 Those areas require separate tests and a browser/runtime architecture review.
@@ -110,7 +118,7 @@ Generated C++, WebAssembly output, and logs are kept as workflow artifacts rathe
 3. Choose **Run workflow** on the `research/ppu-wasm-conformance` branch.
 4. Open the run and download its artifact.
 
-The workflow currently runs on pushes to the research branch when the workflow or README changes.
+The workflow currently runs on pushes to the research branch when the workflow, runtime harness, or README changes.
 
 ## Safety and licensing boundaries
 
