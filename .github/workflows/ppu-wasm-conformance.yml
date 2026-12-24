@@ -24,10 +24,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out harness
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Python and Clang
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -37,7 +37,7 @@ jobs:
           sudo apt-get install -y clang
 
       - name: Check out pinned upstream PS3Recomp
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: sp00nznet/ps3recomp
           ref: e85647a33ce5f9391788f0e3f52ab395a7fe6a89
@@ -64,7 +64,7 @@ jobs:
           cp scratch/ppu_conformance.cpp ../artifacts/ppu_conformance.cpp
 
       - name: Install Emscripten
-        uses: mymindstorm/setup-emsdk@v14
+        uses: emscripten-core/setup-emsdk@v15
         with:
           version: 4.0.10
 
@@ -85,12 +85,12 @@ jobs:
       - name: Execute WebAssembly conformance driver under Node WASI
         run: |
           set -o pipefail
-          node --experimental-wasi-unstable-preview1 tools/run_wasm_conformance.cjs artifacts/ppu_conformance.wasm 2>&1 | tee artifacts/wasm-runtime.log
+          node tools/run_wasm_conformance.cjs artifacts/ppu_conformance.wasm 2>&1 | tee artifacts/wasm-runtime.log
           grep -F '[ppu-conformance] 1533 checks passed, 0 FAILED, 0 skipped' artifacts/wasm-runtime.log
 
       - name: Upload diagnostics and generated outputs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ppu-wasm-conformance-${{ github.run_id }}
           path: artifacts/
