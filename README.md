@@ -87,7 +87,7 @@ flowchart LR
 | Native passes, Emscripten fails | The emitted code or its dependencies expose a WebAssembly toolchain incompatibility. |
 | Native + compile pass | This generated conformance driver compiles to WASM with unresolved-symbol errors enabled. Runtime behavior remains unproven until the execution stage passes. |
 | Node runtime stage passes | The generated driver executes under the configured Node WASI host and reports the expected conformance summary. |
-| Chrome worker stage passes | The same generated driver executes in a Chromium Dedicated Worker using the repository's limited host adapter. The run audits imports, checks cross-origin isolation and SharedArrayBuffer availability, parses the module's declared memory limits, and grows the module's own exported memory. This does not establish full WASI support, actual multithreaded PPU execution, or compatibility with other browsers. |
+| Chrome worker stage passes | The same generated driver executes in a Chromium Dedicated Worker using the repository's limited host adapter. The run audits imports, checks cross-origin isolation and SharedArrayBuffer availability, parses the module's declared memory limits, grows the module's own exported memory, and probes main-thread responsiveness while a worker is busy. A 60-second watchdog bounds the browser-worker run. This does not establish full WASI support, actual multithreaded PPU execution, or compatibility with other browsers. |
 
 Inspect the run and its artifacts in [GitHub Actions](https://github.com/medi-pok/ps3recomp-ppu-wasm-conformance/actions).
 
@@ -133,7 +133,7 @@ Generated C++, WebAssembly output, and logs are kept as workflow artifacts rathe
 3. Choose **Run workflow** on the `research/ppu-wasm-conformance` branch.
 4. Open the run and download its artifact.
 
-The workflow currently runs on pushes to the research branch when the workflow, runtime harness, browser harness, or README changes. The browser check uses Playwright with headless Chromium, runs the module in a Dedicated Worker, enables cross-origin isolation with COOP/COEP response headers, audits imports, checks SharedArrayBuffer availability and the module's exported memory behavior, and records the installed Playwright version in the artifact. It uses Node 24-compatible releases of the GitHub-maintained actions and the maintained `emscripten-core/setup-emsdk` action. Node's WASI API may still emit an experimental-feature warning; that warning is separate from the conformance result.
+The workflow currently runs on pushes to the research branch when the workflow, runtime harness, browser harness, or README changes. The browser check uses Playwright with headless Chromium, runs the module in a Dedicated Worker, enables cross-origin isolation with COOP/COEP response headers, audits imports, checks SharedArrayBuffer availability and the module's exported memory behavior, measures main-thread heartbeat ticks during a bounded worker-busy probe, enforces a 60-second worker watchdog, and records the installed Playwright version in the artifact. It uses Node 24-compatible releases of the GitHub-maintained actions and the maintained `emscripten-core/setup-emsdk` action. Node's WASI API may still emit an experimental-feature warning; that warning is separate from the conformance result.
 
 ## Safety and licensing boundaries
 
