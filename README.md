@@ -35,8 +35,8 @@ flowchart TD
     G -- "No" --> H["Inspect compiler diagnostics"]
     G -- "Yes" --> J["Execute module with Node WASI host"]
     J --> J2["Execute same module in Chrome Dedicated Worker"]
-    J2 --> K{"Expected conformance summary?"}
-    K -- "No" --> L["Inspect runtime output / imports"]
+    J2 --> K{"Expected conformance summary and memory checks?"}
+    K -- "No" --> L["Inspect runtime output / imports / memory"]
     K -- "Yes" --> I["Archive source, WASM and logs"]
     D --> I
     H --> I
@@ -50,14 +50,14 @@ flowchart TD
 3. Installs the upstream Python test requirements and Clang.
 4. Runs `tools/test_ppu_lift.py` with `CXX=clang++`.
 5. Verifies and preserves the generated `scratch/ppu_conformance.cpp`.
-6. Installs Emscripten 4.0.10 and compiles that exact generated source.
+6. Installs Emscripten 4.0.10 and compiles that exact generated source with unresolved-symbol errors enabled.
 7. Executes the generated module under Node.js WASI preview1, providing the Emscripten indirect-call imports and WASI host functions.
 8. Serves the same generated module to headless Chromium and executes it in a Dedicated Worker, keeping the UI thread available.
 9. Applies COOP/COEP response headers and verifies Chromium cross-origin isolation and SharedArrayBuffer availability.
 10. Audits the module imports against the seven expected imports and rejects unexpected imports.
-11. Exercises WebAssembly.Memory growth, view detachment after growth, and maximum-page enforcement in Chromium.
+11. Parses the actual WASM memory section, checks its declared minimum and maximum, grows the module's exported memory, verifies old-view detachment, and confirms that the declared maximum is enforced.
 12. Requires the exact expected summary: `1533 checks passed, 0 FAILED, 0 skipped` in both runtimes.
-10. Uploads logs and generated outputs as a GitHub Actions artifact, including when a later step fails.
+13. Uploads logs and generated outputs as a GitHub Actions artifact, including when a later step fails.
 
 ## Pinned upstream input
 
@@ -85,9 +85,9 @@ flowchart LR
 |---|---|
 | Native suite fails | The upstream native test stage needs investigation; this is not a WASM verdict. |
 | Native passes, Emscripten fails | The emitted code or its dependencies expose a WebAssembly toolchain incompatibility. |
-| Native + compile pass | This generated conformance driver compiles to WASM. Runtime behavior remains unproven until the execution stage passes. |
+| Native + compile pass | This generated conformance driver compiles to WASM with unresolved-symbol errors enabled. Runtime behavior remains unproven until the execution stage passes. |
 | Node runtime stage passes | The generated driver executes under the configured Node WASI host and reports the expected conformance summary. |
-| Chrome worker stage passes | The same generated driver executes in a Chromium Dedicated Worker using the repository's limited host adapter. The run also verifies the expected import set, cross-origin isolation, SharedArrayBuffer availability, and basic memory growth behavior. This does not establish full WASI support, actual multithreaded PPU execution, or compatibility with other browsers. |
+| Chrome worker stage passes | The same generated driver executes in a Chromium Dedicated Worker using the repository's limited host adapter. The run audits imports, checks cross-origin isolation and SharedArrayBuffer availability, parses the module's declared memory limits, and grows the module's own exported memory. This does not establish full WASI support, actual multithreaded PPU execution, or compatibility with other browsers. |
 
 Inspect the run and its artifacts in [GitHub Actions](https://github.com/medi-pok/ps3recomp-ppu-wasm-conformance/actions).
 
@@ -99,7 +99,7 @@ A successful compile is a narrow result, not a compatibility claim. This harness
 - SPU execution, local store, DMA, or scheduling.
 - RSX graphics translation or browser rendering.
 - PS3 system calls, HLE completeness, ELF loading, or full guest-memory behavior.
-- Browser audio, input, actual shared-memory PPU threading, or performance. The Chrome check verifies the cross-origin-isolation prerequisites, not a threaded PPU build.
+- Browser audio, input, actual shared-memory PPU threading, or performance. The Chrome check verifies cross-origin-isolation prerequisites, not a threaded PPU build.
 - Full WASI support in browsers; browsers do not provide a built-in WASI Preview 1 host. The Chrome Worker supplies only the observed `fd_write`, `proc_exit`, and Emscripten indirect-call imports needed by this artifact.
 - Actual multithreaded PPU execution using shared WebAssembly memory. Cross-origin isolation and SharedArrayBuffer are prerequisite checks only.
 - Firefox, Safari/WebKit, and mobile browsers.
@@ -119,7 +119,8 @@ Those areas require separate tests and a browser/runtime architecture review.
 │   └── test_browser_conformance.cjs   # Playwright Chromium test driver
 ├── browser/
 │   ├── index.html                     # Minimal browser test page
-│   └── runner.js                      # Limited browser WASI host adapter
+│   ├── runner.js                      # Limited browser WASI host adapter
+│   └── worker.js                      # WASM Worker, import audit and module memory checks
 └── README.md                          # Scope, pipeline and result guide
 ```
 
@@ -132,7 +133,7 @@ Generated C++, WebAssembly output, and logs are kept as workflow artifacts rathe
 3. Choose **Run workflow** on the `research/ppu-wasm-conformance` branch.
 4. Open the run and download its artifact.
 
-The workflow currently runs on pushes to the research branch when the workflow, runtime harness, browser harness, or README changes. The browser check uses Playwright with headless Chromium, runs the module in a Dedicated Worker, enables cross-origin isolation with COOP/COEP response headers, audits imports, checks SharedArrayBuffer availability and memory growth, and records the installed Playwright version in the artifact. It uses Node 24-compatible releases of the GitHub-maintained actions and the maintained `emscripten-core/setup-emsdk` action. Node's WASI API may still emit an experimental-feature warning; that warning is separate from the conformance result.
+The workflow currently runs on pushes to the research branch when the workflow, runtime harness, browser harness, or README changes. The browser check uses Playwright with headless Chromium, runs the module in a Dedicated Worker, enables cross-origin isolation with COOP/COEP response headers, audits imports, checks SharedArrayBuffer availability and the module's exported memory behavior, and records the installed Playwright version in the artifact. It uses Node 24-compatible releases of the GitHub-maintained actions and the maintained `emscripten-core/setup-emsdk` action. Node's WASI API may still emit an experimental-feature warning; that warning is separate from the conformance result.
 
 ## Safety and licensing boundaries
 
