@@ -51,8 +51,9 @@ flowchart TD
 5. Verifies and preserves the generated `scratch/ppu_conformance.cpp`.
 6. Installs Emscripten 4.0.10 and compiles that exact generated source.
 7. Executes the generated module under Node.js WASI preview1, providing the Emscripten indirect-call imports and WASI host functions.
-8. Requires the exact expected summary: `1533 checks passed, 0 FAILED, 0 skipped`.
-9. Uploads logs and generated outputs as a GitHub Actions artifact, including when a later step fails.
+8. Serves the same generated module to headless Chromium and executes it using a deliberately small browser host adapter for the module's observed imports.
+9. Requires the exact expected summary: `1533 checks passed, 0 FAILED, 0 skipped` in both runtimes.
+10. Uploads logs and generated outputs as a GitHub Actions artifact, including when a later step fails.
 
 ## Pinned upstream input
 
@@ -81,7 +82,8 @@ flowchart LR
 | Native suite fails | The upstream native test stage needs investigation; this is not a WASM verdict. |
 | Native passes, Emscripten fails | The emitted code or its dependencies expose a WebAssembly toolchain incompatibility. |
 | Native + compile pass | This generated conformance driver compiles to WASM. Runtime behavior remains unproven until the execution stage passes. |
-| Runtime stage passes | The generated driver executes under the configured Node WASI host and reports the expected conformance summary. Browser and full-runtime compatibility remain unproven. |
+| Node runtime stage passes | The generated driver executes under the configured Node WASI host and reports the expected conformance summary. |
+| Browser stage passes | The same generated driver executes in headless Chromium using the repository's limited browser host adapter. This does not establish complete WASI support or compatibility with other browsers. |
 
 Inspect the run and its artifacts in [GitHub Actions](https://github.com/medi-pok/ps3recomp-ppu-wasm-conformance/actions).
 
@@ -94,7 +96,8 @@ A successful compile is a narrow result, not a compatibility claim. This harness
 - RSX graphics translation or browser rendering.
 - PS3 system calls, HLE completeness, ELF loading, or full guest-memory behavior.
 - Browser audio, input, workers, shared memory, or performance.
-- A browser-native host; the current runtime check uses Node.js WASI preview1 and Emscripten import shims.
+- Full WASI support in browsers; browsers do not provide a built-in WASI Preview 1 host. The Chromium test supplies only the observed `fd_write`, `proc_exit`, and Emscripten indirect-call imports needed by this artifact.
+- Firefox, Safari/WebKit, mobile browsers, browser workers, shared memory, or multithreaded execution.
 - Compatibility with any particular commercial game.
 
 Those areas require separate tests and a browser/runtime architecture review.
@@ -107,7 +110,11 @@ Those areas require separate tests and a browser/runtime architecture review.
 │   └── workflows/
 │       └── ppu-wasm-conformance.yml   # Reproducible CI experiment
 ├── tools/
-│   └── run_wasm_conformance.cjs       # Node WASI host + Emscripten import shims
+│   ├── run_wasm_conformance.cjs       # Node WASI host + Emscripten import shims
+│   └── test_browser_conformance.cjs   # Playwright Chromium test driver
+├── browser/
+│   ├── index.html                     # Minimal browser test page
+│   └── runner.js                      # Limited browser WASI host adapter
 └── README.md                          # Scope, pipeline and result guide
 ```
 
@@ -120,7 +127,7 @@ Generated C++, WebAssembly output, and logs are kept as workflow artifacts rathe
 3. Choose **Run workflow** on the `research/ppu-wasm-conformance` branch.
 4. Open the run and download its artifact.
 
-The workflow currently runs on pushes to the research branch when the workflow, runtime harness, or README changes. It uses Node 24-compatible releases of the GitHub-maintained actions and the maintained `emscripten-core/setup-emsdk` action. Node's WASI API may still emit an experimental-feature warning; that warning is separate from the conformance result.
+The workflow currently runs on pushes to the research branch when the workflow, runtime harness, browser harness, or README changes. The browser check uses Playwright with headless Chromium and records the installed Playwright version in the artifact. It uses Node 24-compatible releases of the GitHub-maintained actions and the maintained `emscripten-core/setup-emsdk` action. Node's WASI API may still emit an experimental-feature warning; that warning is separate from the conformance result.
 
 ## Safety and licensing boundaries
 
