@@ -55,6 +55,7 @@ const files = new Map([
     await page.goto(`http://127.0.0.1:${address.port}/`, { waitUntil: 'load' });
     await page.waitForFunction(
       () => document.querySelector('#result')?.dataset.status !== 'running',
+      null,
       { timeout: 60000 },
     );
 
