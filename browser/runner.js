@@ -22,6 +22,7 @@
     let heartbeatTicks = 0;
     let heartbeatTimer = null;
     let finished = false;
+    let conformanceResult = null;
 
     const cleanup = () => {
       if (heartbeatTimer !== null) clearInterval(heartbeatTimer);
@@ -47,6 +48,7 @@
           return;
         }
 
+        conformanceResult = data;
         heartbeatTimer = setInterval(() => { heartbeatTicks += 1; }, HEARTBEAT_INTERVAL_MS);
         worker.postMessage({ type: 'responsiveness-probe' });
         return;
@@ -56,35 +58,34 @@
       finished = true;
       cleanup();
 
+      if (!conformanceResult) {
+        setResult('failed', 'Worker responsiveness result arrived without a conformance result');
+        return;
+      }
       if (heartbeatTicks < MIN_HEARTBEAT_TICKS || data.durationMs < MIN_PROBE_DURATION_MS) {
         setResult('failed', `Worker responsiveness check failed: ${heartbeatTicks} main-thread ticks during ${data.durationMs.toFixed(1)}ms probe`);
         return;
       }
 
-      const conformance = data;
       const report = [
-        '[chrome-import-audit] ' + event.data.imports.map((item) => item.module + '.' + item.name).join(', '),
-      ];
-      // The conformance result is retained when the worker first reports it.
-      if (!window.__ppuConformanceResult) throw new Error('Conformance result was not retained');
-      const run = window.__ppuConformanceResult;
-      report.unshift(run.message, '');
-      report.push(
-        '[chrome-memory-limits] ' + JSON.stringify(run.memoryLimits),
-        '[chrome-memory-growth] ' + JSON.stringify(run.memoryGrowth),
+        conformanceResult.message,
+        '',
+        '[chrome-import-audit] ' + conformanceResult.imports.map((item) => item.module + '.' + item.name).join(', '),
+        '[chrome-memory-limits] ' + JSON.stringify(conformanceResult.memoryLimits),
+        '[chrome-memory-growth] ' + JSON.stringify(conformanceResult.memoryGrowth),
         '[chrome-worker-responsiveness] ' + JSON.stringify({
-          probeDurationMs: conformance.durationMs,
-          workerIterations: conformance.iterations,
+          probeDurationMs: data.durationMs,
+          workerIterations: data.iterations,
           mainThreadHeartbeatTicks: heartbeatTicks,
         }),
         '[chrome-capabilities] ' + JSON.stringify({
           crossOriginIsolated: crossOriginIsolated,
           sharedArrayBufferAvailable: typeof SharedArrayBuffer !== 'undefined',
-          workerGlobalScope: run.browser.workerGlobalScope,
-          userAgent: run.browser.userAgent,
+          workerGlobalScope: conformanceResult.browser.workerGlobalScope,
+          userAgent: conformanceResult.browser.userAgent,
         }),
-      );
-      setResult('passed', report.join('\n'));
+      ].join('\n');
+      setResult('passed', report);
     });
 
     worker.addEventListener('error', (event) => {
@@ -92,12 +93,6 @@
       finished = true;
       cleanup();
       setResult('failed', event.message || 'WebAssembly worker failed');
-    });
-
-    worker.addEventListener('message', (event) => {
-      if (event.data?.type === 'result' && event.data.state === 'passed') {
-        window.__ppuConformanceResult = event.data;
-      }
     });
 
     worker.postMessage({ type: 'run' });
