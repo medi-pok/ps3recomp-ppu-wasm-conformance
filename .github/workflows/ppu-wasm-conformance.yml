@@ -76,7 +76,7 @@ jobs:
           set -o pipefail
           em++ -std=c++17 -O1 -I runtime/ppu \
             -s STANDALONE_WASM=1 \
-            -s ERROR_ON_UNDEFINED_SYMBOLS=0 \
+            -s ERROR_ON_UNDEFINED_SYMBOLS=1 \
             -s ALLOW_MEMORY_GROWTH=1 \
             scratch/ppu_conformance.cpp \
             -o ../artifacts/ppu_conformance.wasm \
