@@ -7,6 +7,7 @@ on:
       - research/ppu-wasm-conformance
     paths:
       - .github/workflows/ppu-wasm-conformance.yml
+      - tools/**
       - README.md
 
 permissions:
@@ -80,6 +81,12 @@ jobs:
             -o ../artifacts/ppu_conformance.wasm \
             2>&1 | tee ../artifacts/emscripten-build.log
           test -s ../artifacts/ppu_conformance.wasm
+
+      - name: Execute WebAssembly conformance driver under Node WASI
+        run: |
+          set -o pipefail
+          node --experimental-wasi-unstable-preview1 tools/run_wasm_conformance.cjs artifacts/ppu_conformance.wasm 2>&1 | tee artifacts/wasm-runtime.log
+          grep -F '[ppu-conformance] 1533 checks passed, 0 FAILED, 0 skipped' artifacts/wasm-runtime.log
 
       - name: Upload diagnostics and generated outputs
         if: always()
