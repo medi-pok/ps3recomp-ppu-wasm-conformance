@@ -2,6 +2,60 @@
 
 const output = [];
 const decoder = new TextDecoder();
+const WASM_PAGE_BYTES = 65536;
+
+function readU32Leb128(bytes, cursor) {
+  let value = 0;
+  let shift = 0;
+  for (let count = 0; count < 5; count += 1) {
+    if (cursor.offset >= bytes.length) throw new Error('Truncated WebAssembly section');
+    const byte = bytes[cursor.offset++];
+    value |= (byte & 0x7f) << shift;
+    if ((byte & 0x80) === 0) return value >>> 0;
+    shift += 7;
+  }
+  throw new Error('Invalid u32 LEB128 value in WebAssembly module');
+}
+
+function inspectMemoryLimits(bytes) {
+  if (bytes.length < 8 || bytes[0] !== 0 || bytes[1] !== 0x61 ||
+      bytes[2] !== 0x73 || bytes[3] !== 0x6d) {
+    throw new Error('Invalid WebAssembly module header');
+  }
+
+  let offset = 8;
+  while (offset < bytes.length) {
+    const sectionId = bytes[offset++];
+    const sectionSize = readU32Leb128(bytes, { get offset() { return offset; }, set offset(value) { offset = value; } });
+    const sectionEnd = offset + sectionSize;
+    if (sectionEnd > bytes.length) throw new Error('WebAssembly section exceeds module bounds');
+
+    if (sectionId === 5) {
+      const cursor = { offset };
+      const count = readU32Leb128(bytes, cursor);
+      if (count !== 1) throw new Error(`Expected one defined WebAssembly memory, found ${count}`);
+
+      const flags = readU32Leb128(bytes, cursor);
+      if (flags & 0x4) throw new Error('Memory64 modules are not supported by this audit');
+      if (flags & ~0x3) throw new Error(`Unsupported WebAssembly memory flags: ${flags}`);
+      if (!(flags & 0x1)) throw new Error('WebAssembly memory must declare a maximum');
+
+      const minimumPages = readU32Leb128(bytes, cursor);
+      const maximumPages = readU32Leb128(bytes, cursor);
+      if (cursor.offset !== sectionEnd) throw new Error('Unexpected trailing data in WebAssembly memory section');
+      if (maximumPages < minimumPages) throw new Error('WebAssembly memory maximum is below its minimum');
+
+      return {
+        count,
+        minimumPages,
+        maximumPages,
+        shared: Boolean(flags & 0x2),
+      };
+    }
+    offset = sectionEnd;
+  }
+  throw new Error('WebAssembly memory section is missing');
+}
 
 function writeOutput(fd, iovs, iovsLength, written, memory) {
   const view = new DataView(memory.buffer);
@@ -17,23 +71,41 @@ function writeOutput(fd, iovs, iovsLength, written, memory) {
   return 0;
 }
 
-function testMemoryGrowth() {
-  const memory = new WebAssembly.Memory({ initial: 1, maximum: 3 });
+function testModuleMemoryGrowth(memory, limits) {
+  if (!(memory instanceof WebAssembly.Memory)) throw new Error('WASM memory export is missing');
+  if (limits.shared) throw new Error('Expected the conformance module memory to be unshared');
+
+  const initialPages = memory.buffer.byteLength / WASM_PAGE_BYTES;
+  if (!Number.isInteger(initialPages) || initialPages < limits.minimumPages) {
+    throw new Error(`Runtime memory size ${initialPages} pages is below declared minimum ${limits.minimumPages}`);
+  }
+
   const oldBuffer = memory.buffer;
   const oldView = new Uint8Array(oldBuffer);
   const previousPages = memory.grow(1);
-  const grownBytes = memory.buffer.byteLength;
+  const grownPages = memory.buffer.byteLength / WASM_PAGE_BYTES;
   const oldViewDetached = oldView.byteLength === 0 && oldBuffer.byteLength === 0;
+
   let maximumEnforced = false;
   try {
-    memory.grow(2);
+    memory.grow(limits.maximumPages);
   } catch (error) {
     maximumEnforced = error instanceof RangeError;
   }
-  if (previousPages !== 1 || grownBytes !== 2 * 65536 || !oldViewDetached || !maximumEnforced) {
-    throw new Error('Chromium WebAssembly.Memory growth checks failed');
+
+  if (previousPages !== initialPages || grownPages !== initialPages + 1 ||
+      !oldViewDetached || !maximumEnforced) {
+    throw new Error('Chromium PPU module memory growth checks failed');
   }
-  return { initialPages: 1, grownPages: 2, maximumPages: 3, oldViewDetached, maximumEnforced };
+
+  return {
+    declaredInitialPages: limits.minimumPages,
+    declaredMaximumPages: limits.maximumPages,
+    initialPages,
+    grownPages,
+    oldViewDetached,
+    maximumEnforced,
+  };
 }
 
 self.addEventListener('message', async (event) => {
@@ -42,6 +114,7 @@ self.addEventListener('message', async (event) => {
     const response = await fetch('./ppu_conformance.wasm');
     if (!response.ok) throw new Error(`WASM fetch failed: HTTP ${response.status}`);
     const bytes = await response.arrayBuffer();
+    const memoryLimits = inspectMemoryLimits(new Uint8Array(bytes));
     let instance;
 
     const env = {};
@@ -95,12 +168,13 @@ self.addEventListener('message', async (event) => {
     if (exitSignal.code !== 0) throw new Error(`WASI proc_exit returned ${exitSignal.code}`);
     if (!text.includes(summary)) throw new Error(`Expected conformance summary not found. Output: ${text}`);
 
-    const memoryGrowth = testMemoryGrowth();
+    const memoryGrowth = testModuleMemoryGrowth(instance.exports.memory, memoryLimits);
     self.postMessage({
       type: 'result',
       state: 'passed',
       message: text.trim(),
       imports,
+      memoryLimits,
       memoryGrowth,
       browser: {
         userAgent: navigator.userAgent,
